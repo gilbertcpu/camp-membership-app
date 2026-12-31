@@ -27,7 +27,7 @@ from app.config import get_settings
 from app.models import BranchPackage, Payment, PaymentEvent, PrivateSession
 from app.schemas import PrivatePickIn
 
-TIME_TO_PAY = timedelta(minutes=10)
+TIME_TO_PAY = timedelta(minutes=60)
 log = logging.getLogger(__name__)
 
 
