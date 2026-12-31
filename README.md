@@ -105,6 +105,41 @@ docker stop camp-membership-api-1
 docker compose up -d
 ```
 
+## Menjalankan di Kubernetes
+
+Cluster-nya kecil dan berjalan di dalam Docker (kind). Database-nya terpisah dari Docker Compose, jadi
+data di sana tidak tersentuh dan keduanya boleh menyala bersamaan.
+
+```bash
+brew install kind kubectl helm     # sekali saja
+scripts/kind.sh up                 # pertama kali sekitar 3 sampai 5 menit
+```
+
+Buka <http://127.0.0.1:8081>. Yang dipasang adalah image dari GHCR untuk commit terakhir di `main`.
+Setelah PR digabung dan pipeline selesai, jalankan `scripts/kind.sh up` lagi untuk memperbarui.
+
+```bash
+# Kubernetes mengganti pod yang mati
+kubectl --context kind-camp -n camp delete pod -l app=camp-api --wait=false
+kubectl --context kind-camp -n camp get pods
+
+# HPA menambah replika API saat ramai. Jalankan baris kedua di jendela Terminal lain.
+kubectl --context kind-camp -n camp get hpa -w
+seq 20000 | xargs -P 20 -I{} curl -s -o /dev/null http://127.0.0.1:8081/api/ready
+
+# Kembali ke versi sebelumnya
+helm --kube-context kind-camp -n camp history camp
+helm --kube-context kind-camp -n camp rollback camp
+
+# Hapus cluster beserta datanya
+scripts/kind.sh down
+```
+
+Replika berkurang lagi sekitar 5 menit setelah sepi.
+
+`helm rollback` hanya mengembalikan kode, bukan database. Karena itu migrasi baru harus tetap cocok
+dengan kode satu versi sebelumnya: tambah kolom dulu, hapus kolom lama di rilis berikutnya.
+
 ## Tes
 
 ```bash
@@ -124,7 +159,9 @@ Setiap push ke `main` dan setiap pull request menjalankan `.github/workflows/ci.
 2. **Web:** Biome, TypeScript, dan build.
 3. **Image:** build kedua image, jalankan `docker compose up`, coba alur daftar sampai check-in
    (`scripts/smoke_test.py`), lalu scan dengan Trivy.
-4. **Push ke GHCR**, hanya dari `main` dan hanya kalau langkah 1 sampai 3 lolos:
+4. **Kubernetes:** pasang aplikasi di cluster kind sementara dengan Helm, coba alur yang sama, dan
+   pastikan HPA bisa membaca CPU.
+5. **Push ke GHCR**, hanya dari `main` dan hanya kalau langkah 1 sampai 4 lolos:
    `ghcr.io/<pemilik>/<repo>/api` dan `/web`, untuk Intel/AMD dan ARM. Tag-nya `latest` dan
    `sha-<commit>`.
 
@@ -172,6 +209,9 @@ frontend/src/pages/          layar member
 frontend/src/admin/          layar admin
 frontend/src/index.css       warna, huruf, dan animasi
 frontend/nginx.conf.template pembagian beban ke replika API
+deploy/chart/                Helm chart: semua yang dipasang di Kubernetes
+deploy/kind/                 pengaturan cluster lokal dan Traefik
+scripts/kind.sh              membuat cluster dan memasang aplikasi
 ```
 
 Jadwal di `seed.py` berasal dari poster camp dan berlaku sama di kedua cabang. Cabang yang sudah
@@ -206,7 +246,7 @@ Cara push dan cara membaca pipeline dijelaskan di Panduan CI/CD:
 - [x] Fase 1b: desain baru, booking private, profil coach, pengingat, worker
 - [ ] Pembayaran sungguhan (QRIS dan VA) dan notifikasi HP
 - [x] Fase 2: GitHub Actions: lint, tes, build, Trivy, push ke GHCR, Dependabot
-- [ ] Fase 3: Kubernetes + Helm + Gateway API + HPA
+- [x] Fase 3: Kubernetes + Helm + Gateway API + HPA
 - [ ] Fase 4: GitOps dengan Argo CD
 - [ ] Fase 5: Prometheus, Grafana, Loki, dan load test k6
 - [ ] Fase 6: OpenTofu

@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: camp-worker
+  labels: {{- include "camp.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: camp-worker } }
+  template:
+    metadata:
+      labels:
+        app: camp-worker
+        {{- include "camp.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "camp.podSecurity" . | nindent 8 }}
+      initContainers: {{- include "camp.waitForMigration" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ .Values.image.repository }}/api:{{ include "camp.tag" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python, -m, app.worker]
+          envFrom: [{ configMapRef: { name: camp-config } }]
+          env: {{- include "camp.apiEnv" . | nindent 12 }}
+          securityContext: {{- include "camp.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}

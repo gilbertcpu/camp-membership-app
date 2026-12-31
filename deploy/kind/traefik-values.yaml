@@ -1,0 +1,12 @@
+# Traefik hanya membaca Gateway API. Gateway-nya sendiri dibuat oleh chart aplikasi.
+providers:
+  kubernetesGateway: { enabled: true }
+  kubernetesCRD: { enabled: false }
+  kubernetesIngress: { enabled: false }
+gateway: { enabled: false }
+ingressClass: { enabled: false }
+# "Local" menjaga alamat IP asli pengunjung.
+service: { spec: { type: NodePort, externalTrafficPolicy: Local } }
+ports:
+  web: { nodePort: 30080 } # disambungkan ke port 8081 laptop oleh cluster.yaml
+  websecure: { expose: { default: false } }

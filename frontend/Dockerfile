@@ -14,7 +14,7 @@ RUN apk upgrade --no-cache
 USER 101
 # Alamat API dan DNS diisi saat container mulai, jadi image yang sama bisa dipakai di Compose
 # dan nanti di Kubernetes.
-ENV API_UPSTREAM=api:8000 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+ENV API_UPSTREAM=api:8000 TRUSTED_PROXIES=127.0.0.1 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY --from=build /src/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html
 EXPOSE 8080

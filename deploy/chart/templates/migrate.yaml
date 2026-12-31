@@ -1,0 +1,50 @@
+# Isi Job tidak bisa diubah setelah dibuat. Karena namanya memuat tag image, setiap versi baru
+# mendapat Job baru, dan Job versi lama dihapus oleh Helm.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: camp-migrate-{{ include "camp.tag" . | trunc 20 | trimSuffix "-" | lower }}
+  labels: {{- include "camp.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: camp-migrate
+        {{- include "camp.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext: {{- include "camp.podSecurity" . | nindent 8 }}
+      initContainers:
+        - name: tunggu-database
+          image: {{ .Values.postgres.image }}
+          command: [sh, -c, "until pg_isready -h camp-db -U camp -d camp; do sleep 2; done"]
+          securityContext:
+            {{- include "camp.containerSecurity" . | nindent 12 }}
+            runAsUser: 70
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+      containers:
+        - name: migrate
+          image: {{ .Values.image.repository }}/api:{{ include "camp.tag" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              if alembic current 2>&1 | grep -q "Can't locate revision"; then
+                echo "Database lebih baru dari versi ini, migrasi dilewati."
+              else
+                alembic upgrade head && python -m app.seed
+              fi
+          envFrom: [{ configMapRef: { name: camp-config } }]
+          env:
+            {{- include "camp.apiEnv" . | nindent 12 }}
+            - name: ADMIN_EMAIL
+              valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: ADMIN_EMAIL } }
+            - name: ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ .Values.secretName }}, key: ADMIN_PASSWORD } }
+          securityContext: {{- include "camp.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}

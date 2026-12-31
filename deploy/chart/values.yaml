@@ -1,0 +1,55 @@
+# Isi bawaan chart. Yang berbeda per lingkungan diisi saat memasang, lihat scripts/kind.sh.
+
+image:
+  repository: ghcr.io/gilbertcpu/camp-membership-app
+  # Tag image dari pipeline: sha-<commit>. Jangan memakai "latest", karena Kubernetes tidak tahu
+  # kapan isinya berubah.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Secret berisi POSTGRES_PASSWORD, SECRET_KEY, ADMIN_EMAIL, ADMIN_PASSWORD, dan
+# PAYMENT_WEBHOOK_SECRET. Dibuat di luar chart supaya password tidak pernah masuk ke Git.
+secretName: camp-secrets
+
+# Pengaturan yang bukan rahasia. Daftar lengkapnya ada di backend/app/config.py.
+config:
+  PUBLIC_URL: http://127.0.0.1:8081
+  COOKIE_SECURE: "false"
+  PAYMENT_PROVIDER: simulasi # jangan dipakai saat aplikasi dibuka untuk umum
+
+api:
+  resources:
+    requests: { cpu: 100m, memory: 160Mi }
+    limits: { memory: 384Mi }
+  # HPA: tambah replika kalau rata-rata CPU melewati 60% dari `requests.cpu`.
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPU: 60
+
+web:
+  replicas: 2
+  # Alamat yang boleh memberi tahu IP asli pengunjung, yaitu Traefik di jaringan dalam cluster.
+  trustedProxies: 10.0.0.0/8
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { memory: 128Mi }
+
+worker:
+  resources:
+    requests: { cpu: 25m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# Database di dalam cluster, cukup untuk belajar. Aplikasi sungguhan sebaiknya memakai database
+# yang dikelola dan dicadangkan otomatis.
+postgres:
+  image: postgres:17-alpine
+  storage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+gateway:
+  className: traefik
+  # Port "web" milik Traefik di dalam cluster.
+  port: 8000
