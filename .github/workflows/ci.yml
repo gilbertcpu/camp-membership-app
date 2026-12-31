@@ -148,9 +148,68 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+  kubernetes:
+    name: Kubernetes (uji pasang di kind)
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REPO: ghcr.io/gilbertcpu/camp-membership-app
+      TAG: sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Periksa Helm chart
+        run: helm lint --strict deploy/chart --set image.tag="$TAG"
+
+      # Hampir seluruhnya diambil dari cache yang baru diisi job "Image".
+      - name: Ambil image API
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          target: production
+          load: true
+          tags: ${{ env.REPO }}/api:${{ env.TAG }}
+          cache-from: type=gha,scope=api
+      - name: Ambil image web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: frontend
+          load: true
+          tags: ${{ env.REPO }}/web:${{ env.TAG }}
+          cache-from: type=gha,scope=web
+
+      # Image versi ini belum ada di GHCR, jadi dimasukkan langsung ke cluster.
+      - name: Buat cluster dan masukkan image
+        run: |
+          scripts/kind.sh cluster
+          kind load docker-image --name camp "$REPO/api:$TAG" "$REPO/web:$TAG"
+      - name: Pasang aplikasi
+        run: scripts/kind.sh up
+
+      - name: Uji alur daftar, beli, bayar, check-in
+        run: |
+          secret() { kubectl -n camp get secret camp-secrets -o jsonpath="{.data.$1}" | base64 -d; }
+          ADMIN_EMAIL=$(secret ADMIN_EMAIL) ADMIN_PASSWORD=$(secret ADMIN_PASSWORD) \
+            BASE_URL=http://127.0.0.1:8081 python3 scripts/smoke_test.py
+      - name: HPA bisa membaca CPU
+        run: |
+          kubectl -n camp wait hpa/camp-api --for=condition=ScalingActive --timeout=180s
+          kubectl -n camp get hpa camp-api
+
+      - name: Tampilkan keadaan cluster kalau gagal
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n camp get events --sort-by=.lastTimestamp | tail -40
+          kubectl -n camp logs -l app.kubernetes.io/part-of=camp-membership --all-containers --prefix --tail=30
+
   publish:
     name: Push ke GHCR (${{ matrix.name }})
-    needs: [backend, frontend, images]
+    needs: [backend, frontend, images, kubernetes]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20

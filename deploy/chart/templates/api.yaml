@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: camp-api
+  labels: {{- include "camp.labels" . | nindent 4 }}
+spec:
+  selector: { app: camp-api }
+  ports: [{ port: 8000 }]
+---
+# `replicas` sengaja tidak ditulis: jumlahnya diatur HPA di bawah.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: camp-api
+  labels: {{- include "camp.labels" . | nindent 4 }}
+spec:
+  selector: { matchLabels: { app: camp-api } }
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } # versi baru siap dulu, baru yang lama mati
+  template:
+    metadata:
+      labels:
+        app: camp-api
+        {{- include "camp.labels" . | nindent 8 }}
+      annotations:
+        # Pengaturan berubah: pod dibuat ulang supaya membacanya.
+        checksum/config: {{ toYaml .Values.config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {{- include "camp.podSecurity" . | nindent 8 }}
+      initContainers: {{- include "camp.waitForMigration" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ .Values.image.repository }}/api:{{ include "camp.tag" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          envFrom: [{ configMapRef: { name: camp-config } }]
+          env: {{- include "camp.apiEnv" . | nindent 12 }}
+          ports: [{ containerPort: 8000 }]
+          # Belum siap: tidak diberi permintaan. Tidak hidup: container diganti.
+          readinessProbe:
+            httpGet: { path: /api/ready, port: 8000 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          lifecycle:
+            # Beri waktu supaya permintaan baru sudah dialihkan sebelum proses berhenti.
+            preStop: { sleep: { seconds: 5 } }
+          securityContext: {{- include "camp.containerSecurity" . | nindent 12 }}
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: camp-api
+  labels: {{- include "camp.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: camp-api }
+  minReplicas: {{ .Values.api.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.api.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ .Values.api.autoscaling.targetCPU }} }
+---
+# Saat node dirawat, Kubernetes tidak boleh mematikan semua replika sekaligus.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: camp-api
+  labels: {{- include "camp.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: camp-api } }

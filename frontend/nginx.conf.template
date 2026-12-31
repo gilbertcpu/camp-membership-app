@@ -9,6 +9,11 @@ server {
     gzip on;
     gzip_types text/css application/javascript application/json application/manifest+json image/svg+xml;
 
+    # Di belakang Traefik, alamat pengunjung dibaca dari X-Forwarded-For. Header itu hanya dipercaya
+    # kalau datang dari TRUSTED_PROXIES. Di Docker Compose isinya komputer ini sendiri.
+    set_real_ip_from ${TRUSTED_PROXIES};
+    real_ip_header X-Forwarded-For;
+
     # Nama "api" dicari ulang lewat DNS setiap 5 detik. Docker mengembalikan alamat semua
     # replika, dan nginx membagi permintaan ke semuanya.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=5s ipv6=off;
