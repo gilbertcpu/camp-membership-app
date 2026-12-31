@@ -60,7 +60,12 @@ def main() -> None:
     check("header keamanan terpasang", "Content-Security-Policy" in page.headers)
 
     member, owner = Client(), Client()
-    hosts = {member.call("GET", "/api/health")[1]["X-Served-By"] for _ in range(30)}
+    # Replika yang baru siap butuh beberapa detik sampai ikut mendapat permintaan.
+    hosts: set[str] = set()
+    deadline = time.monotonic() + 30
+    while len(hosts) < REPLICAS and time.monotonic() < deadline:
+        hosts.add(member.call("GET", "/api/health")[1]["X-Served-By"])
+        time.sleep(0.1)
     check(f"{REPLICAS} replika menjawab", len(hosts) == REPLICAS, hosts)
 
     branches, _ = member.call("GET", "/api/branches")
