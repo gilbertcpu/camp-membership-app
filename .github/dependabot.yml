@@ -1,0 +1,45 @@
+# Dependabot membuka PR setiap minggu. PR-nya lewat CI yang sama sebelum bisa digabung.
+# `cooldown`: tunggu 7 hari setelah rilis, supaya versi yang ternyata bermasalah sempat ditarik.
+# Perbaikan keamanan tidak ikut menunggu.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "08:00", timezone: Asia/Jakarta }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: pip
+    directory: /backend
+    schedule: { interval: weekly, day: monday, time: "08:00", timezone: Asia/Jakarta }
+    cooldown: { default-days: 7 }
+    groups:
+      python: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: weekly, day: monday, time: "08:00", timezone: Asia/Jakarta }
+    cooldown: { default-days: 7 }
+    groups:
+      npm: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: docker
+    directories: [/backend, /frontend]
+    schedule: { interval: weekly, day: monday, time: "08:00", timezone: Asia/Jakarta }
+    cooldown: { default-days: 7 }
+    ignore:
+      # Naik versi besar dilakukan manual: Node dan Python harus sama dengan yang di ci.yml.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "08:00", timezone: Asia/Jakarta }
+    cooldown: { default-days: 7 }
+    ignore:
+      # Data PostgreSQL 17 tidak bisa langsung dibaca versi 18; perlu dump dan restore.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
