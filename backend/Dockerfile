@@ -12,6 +12,8 @@ CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 
 FROM base AS production
 RUN useradd --system --uid 10001 --no-create-home app
+# pip hanya dipakai saat build. Pustaka bawaannya ikut discan Trivy, jadi dibuang dari sini.
+RUN pip uninstall --yes --root-user-action=ignore pip
 COPY alembic.ini .
 COPY migrations migrations
 COPY app app

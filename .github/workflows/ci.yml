@@ -103,6 +103,8 @@ jobs:
           context: frontend
           load: true
           tags: camp-membership-web:latest
+          # Selalu ambil perbaikan keamanan Alpine terbaru, jangan pakai hasil lama dari cache.
+          no-cache-filters: production
           cache-from: type=gha,scope=web
           cache-to: type=gha,scope=web,mode=max
 
