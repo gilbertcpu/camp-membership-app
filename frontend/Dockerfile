@@ -7,7 +7,11 @@ COPY . .
 # Izin file ikut tersalin dari laptop. Pastikan nginx bisa membaca semuanya.
 RUN npm run build && chmod -R a+rX dist nginx.conf.template
 
-FROM nginx/nginx-unprivileged:1.30-alpine
+FROM nginx/nginx-unprivileged:1.30-alpine AS production
+# Perbaikan keamanan Alpine yang belum masuk ke image dasarnya.
+USER root
+RUN apk upgrade --no-cache
+USER 101
 # Alamat API dan DNS diisi saat container mulai, jadi image yang sama bisa dipakai di Compose
 # dan nanti di Kubernetes.
 ENV API_UPSTREAM=api:8000 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
