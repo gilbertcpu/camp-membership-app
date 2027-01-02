@@ -132,21 +132,40 @@ kubectl --context kind-camp -n argocd get application camp
 kubectl --context kind-camp -n camp scale deployment camp-web --replicas=5
 kubectl --context kind-camp -n camp get deployment camp-web
 
-# HPA menambah replika API saat ramai. Jalankan baris kedua di jendela Terminal lain.
-kubectl --context kind-camp -n camp get hpa -w
-seq 20000 | xargs -P 20 -I{} curl -s -o /dev/null http://127.0.0.1:8081/api/ready
-
 # Hapus cluster beserta datanya
 scripts/kind.sh down
 ```
-
-Replika berkurang lagi sekitar 5 menit setelah sepi.
 
 **Kembali ke versi sebelumnya:** ganti `tag` di `deploy/env/local.yaml` lewat PR. Yang kembali hanya
 kode, bukan database. Karena itu migrasi baru harus tetap cocok dengan kode satu versi sebelumnya:
 tambah kolom dulu, hapus kolom lama di rilis berikutnya.
 
 Password tidak ada di Git. `kind.sh` membuatnya acak langsung di cluster, di Secret `camp-secrets`.
+
+## Memantau dan menguji beban
+
+Butuh Docker dengan memori sekitar 6 GB (Docker Desktop, Settings, Resources).
+
+```bash
+brew install k6                    # sekali saja
+scripts/kind.sh pantau             # memasang Prometheus, Loki, Alloy, dan Grafana
+scripts/kind.sh grafana            # alamat dan password Grafana; biarkan jendelanya terbuka
+k6 run deploy/k6/ramai.js          # di jendela lain: 30 pengunjung selama hampir 3 menit
+```
+
+| Alat | Tugasnya |
+| --- | --- |
+| Prometheus | mengambil angka tiap 15 detik: permintaan, lama jawaban, CPU, memori |
+| Alloy | membaca log semua pod dan mengirimnya ke Loki |
+| Loki | menyimpan log |
+| Grafana | menampilkan semuanya di dashboard **Camp Membership** |
+| k6 | berpura-pura menjadi banyak pengunjung |
+
+Saat k6 berjalan, garis CPU melewati 60% dan HPA menambah API dari 2 sampai paling banyak 5. Replika
+berkurang lagi sekitar 5 menit setelah sepi. k6 hanya membaca halaman, jadi tidak membuat data.
+
+API mengeluarkan angkanya di `/metrics` (`backend/app/metrics.py`). Alamat itu hanya bisa dibuka dari
+dalam cluster.
 
 ## Tes
 
@@ -223,7 +242,9 @@ deploy/chart/                Helm chart: semua yang dipasang di Kubernetes
 deploy/env/local.yaml        versi yang terpasang di cluster lokal, ditulis oleh pipeline
 deploy/argocd/               pengaturan Argo CD dan apa yang harus diikutinya
 deploy/kind/                 pengaturan cluster lokal dan Traefik
-scripts/kind.sh              membuat cluster, memasang Argo CD dan aplikasi
+deploy/monitoring/           pengaturan Prometheus, Loki, Alloy, Grafana, dan dashboard-nya
+deploy/k6/                   tes beban
+scripts/kind.sh              membuat cluster, memasang Argo CD, aplikasi, dan pemantauan
 ```
 
 Jadwal di `seed.py` berasal dari poster camp dan berlaku sama di kedua cabang. Cabang yang sudah
@@ -260,5 +281,5 @@ Cara push dan cara membaca pipeline dijelaskan di Panduan CI/CD:
 - [x] Fase 2: GitHub Actions: lint, tes, build, Trivy, push ke GHCR, Dependabot
 - [x] Fase 3: Kubernetes + Helm + Gateway API + HPA
 - [x] Fase 4: GitOps dengan Argo CD
-- [ ] Fase 5: Prometheus, Grafana, Loki, dan load test k6
+- [x] Fase 5: Prometheus, Grafana, Loki, Alloy, dan load test k6
 - [ ] Fase 6: OpenTofu

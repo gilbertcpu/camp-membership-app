@@ -1,0 +1,22 @@
+# Grafana: menampilkan angka dari Prometheus dan log dari Loki.
+# Dashboard-nya ada di dashboard.json, dipasang oleh scripts/kind.sh.
+testFramework: { enabled: false }
+resources:
+  requests: { cpu: 50m, memory: 192Mi }
+  limits: { memory: 512Mi }
+grafana.ini:
+  analytics: { reporting_enabled: false, check_for_updates: false, check_for_plugin_updates: false }
+  plugins: { preinstall_disabled: true }
+  dashboards: { default_home_dashboard_path: /var/lib/grafana/dashboards/camp/camp.json }
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - { name: Prometheus, uid: prometheus, type: prometheus, url: "http://prometheus-server", isDefault: true, jsonData: { timeInterval: 15s } }
+      - { name: Loki, uid: loki, type: loki, url: "http://loki:3100" }
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - { name: camp, type: file, options: { path: /var/lib/grafana/dashboards/camp } }
+dashboardsConfigMaps: { camp: grafana-camp }

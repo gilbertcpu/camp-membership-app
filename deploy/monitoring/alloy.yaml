@@ -1,0 +1,45 @@
+# Alloy: membaca log semua pod di namespace `camp` dan mengirimnya ke Loki.
+controller: { type: deployment }
+configReloader: { enabled: false }
+crds: { create: false }
+alloy:
+  enableReporting: false
+  resources:
+    requests: { cpu: 25m, memory: 96Mi }
+    limits: { memory: 384Mi }
+  configMap:
+    content: |
+      discovery.kubernetes "pods" {
+        role = "pod"
+        namespaces { names = ["camp"] }
+      }
+
+      // Beri label nama aplikasi dan pod, supaya bisa dicari di Grafana.
+      discovery.relabel "pods" {
+        targets = discovery.kubernetes.pods.targets
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          target_label  = "app"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+      }
+
+      loki.source.kubernetes "pods" {
+        targets    = discovery.relabel.pods.output
+        forward_to = [loki.process.tanpa_pemeriksaan_rutin.receiver]
+      }
+
+      // Kubernetes dan Prometheus memeriksa aplikasi terus-menerus. Catatan itu hanya memenuhi log.
+      loki.process "tanpa_pemeriksaan_rutin" {
+        stage.drop {
+          expression = "kube-probe|GET /(api/health|api/ready|metrics) "
+        }
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      loki.write "loki" {
+        endpoint { url = "http://loki:3100/loki/api/v1/push" }
+      }
