@@ -112,24 +112,29 @@ data di sana tidak tersentuh dan keduanya boleh menyala bersamaan.
 
 ```bash
 brew install kind kubectl helm     # sekali saja
-scripts/kind.sh up                 # pertama kali sekitar 3 sampai 5 menit
+scripts/kind.sh up                 # pertama kali beberapa menit
 ```
 
-Buka <http://127.0.0.1:8081>. Yang dipasang adalah image dari GHCR untuk commit terakhir di `main`.
-Setelah PR digabung dan pipeline selesai, jalankan `scripts/kind.sh up` lagi untuk memperbarui.
+Buka <http://127.0.0.1:8081>. Halaman Argo CD dibuka dengan `scripts/kind.sh argocd`.
+
+Skrip itu hanya perlu sekali. Setelahnya, **Argo CD** memeriksa branch `main` setiap menit dan
+menyamakan isi cluster dengan Git:
+
+1. PR digabung, pipeline menguji lalu menyimpan image baru di GHCR.
+2. Pipeline menulis tag image itu ke `deploy/env/local.yaml` di `main`.
+3. Argo CD melihat perubahan itu dan memasangnya. Perubahan manual di cluster dikembalikan.
 
 ```bash
-# Kubernetes mengganti pod yang mati
-kubectl --context kind-camp -n camp delete pod -l app=camp-api --wait=false
-kubectl --context kind-camp -n camp get pods
+# Versi yang seharusnya terpasang, dan keadaannya
+kubectl --context kind-camp -n argocd get application camp
+
+# Ubah sesuatu dengan tangan: Argo CD mengembalikannya dalam beberapa detik
+kubectl --context kind-camp -n camp scale deployment camp-web --replicas=5
+kubectl --context kind-camp -n camp get deployment camp-web
 
 # HPA menambah replika API saat ramai. Jalankan baris kedua di jendela Terminal lain.
 kubectl --context kind-camp -n camp get hpa -w
 seq 20000 | xargs -P 20 -I{} curl -s -o /dev/null http://127.0.0.1:8081/api/ready
-
-# Kembali ke versi sebelumnya
-helm --kube-context kind-camp -n camp history camp
-helm --kube-context kind-camp -n camp rollback camp
 
 # Hapus cluster beserta datanya
 scripts/kind.sh down
@@ -137,8 +142,11 @@ scripts/kind.sh down
 
 Replika berkurang lagi sekitar 5 menit setelah sepi.
 
-`helm rollback` hanya mengembalikan kode, bukan database. Karena itu migrasi baru harus tetap cocok
-dengan kode satu versi sebelumnya: tambah kolom dulu, hapus kolom lama di rilis berikutnya.
+**Kembali ke versi sebelumnya:** ganti `tag` di `deploy/env/local.yaml` lewat PR. Yang kembali hanya
+kode, bukan database. Karena itu migrasi baru harus tetap cocok dengan kode satu versi sebelumnya:
+tambah kolom dulu, hapus kolom lama di rilis berikutnya.
+
+Password tidak ada di Git. `kind.sh` membuatnya acak langsung di cluster, di Secret `camp-secrets`.
 
 ## Tes
 
@@ -164,6 +172,8 @@ Setiap push ke `main` dan setiap pull request menjalankan `.github/workflows/ci.
 5. **Push ke GHCR**, hanya dari `main` dan hanya kalau langkah 1 sampai 4 lolos:
    `ghcr.io/<pemilik>/<repo>/api` dan `/web`, untuk Intel/AMD dan ARM. Tag-nya `latest` dan
    `sha-<commit>`.
+6. **Tulis versi baru ke Git**: tag `sha-<commit>` itu dicatat di `deploy/env/local.yaml`, lalu Argo CD
+   memasangnya. Jalankan `git pull` setelahnya, karena commit ini dibuat oleh pipeline.
 
 Tidak perlu membuat secret; `GITHUB_TOKEN` disediakan otomatis oleh GitHub.
 
@@ -210,8 +220,10 @@ frontend/src/admin/          layar admin
 frontend/src/index.css       warna, huruf, dan animasi
 frontend/nginx.conf.template pembagian beban ke replika API
 deploy/chart/                Helm chart: semua yang dipasang di Kubernetes
+deploy/env/local.yaml        versi yang terpasang di cluster lokal, ditulis oleh pipeline
+deploy/argocd/               pengaturan Argo CD dan apa yang harus diikutinya
 deploy/kind/                 pengaturan cluster lokal dan Traefik
-scripts/kind.sh              membuat cluster dan memasang aplikasi
+scripts/kind.sh              membuat cluster, memasang Argo CD dan aplikasi
 ```
 
 Jadwal di `seed.py` berasal dari poster camp dan berlaku sama di kedua cabang. Cabang yang sudah
@@ -247,6 +259,6 @@ Cara push dan cara membaca pipeline dijelaskan di Panduan CI/CD:
 - [ ] Pembayaran sungguhan (QRIS dan VA) dan notifikasi HP
 - [x] Fase 2: GitHub Actions: lint, tes, build, Trivy, push ke GHCR, Dependabot
 - [x] Fase 3: Kubernetes + Helm + Gateway API + HPA
-- [ ] Fase 4: GitOps dengan Argo CD
+- [x] Fase 4: GitOps dengan Argo CD
 - [ ] Fase 5: Prometheus, Grafana, Loki, dan load test k6
 - [ ] Fase 6: OpenTofu

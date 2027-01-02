@@ -1,10 +1,13 @@
 # Isi Job tidak bisa diubah setelah dibuat. Karena namanya memuat tag image, setiap versi baru
-# mendapat Job baru, dan Job versi lama dihapus oleh Helm.
+# mendapat Job baru, dan Job versi lama dihapus oleh Argo CD. Kalau isinya berubah tetapi tag-nya
+# sama, Argo CD membuat ulang Job-nya. Itu aman, karena migrasi yang sudah jalan tidak diulang.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: camp-migrate-{{ include "camp.tag" . | trunc 20 | trimSuffix "-" | lower }}
   labels: {{- include "camp.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
 spec:
   backoffLimit: 10
   template:

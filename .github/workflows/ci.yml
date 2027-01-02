@@ -3,10 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+    # Mengganti versi yang terpasang tidak mengubah aplikasi, jadi tidak perlu image baru.
+    paths-ignore: [deploy/env/**]
   pull_request:
   workflow_dispatch:
 
-# Default: hanya boleh membaca kode. Izin menulis diberikan per job, hanya di `publish`.
+# Default: hanya boleh membaca kode. Izin menulis diberikan per job, hanya di `publish`
+# (menyimpan image) dan `deploy` (menulis versi baru ke Git).
 permissions:
   contents: read
 
@@ -163,7 +166,7 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Periksa Helm chart
-        run: helm lint --strict deploy/chart --set image.tag="$TAG"
+        run: helm lint --strict deploy/chart --values deploy/env/local.yaml --set image.tag="$TAG"
 
       # Hampir seluruhnya diambil dari cache yang baru diisi job "Image".
       - name: Ambil image API
@@ -185,10 +188,10 @@ jobs:
       # Image versi ini belum ada di GHCR, jadi dimasukkan langsung ke cluster.
       - name: Buat cluster dan masukkan image
         run: |
-          scripts/kind.sh cluster
+          scripts/kind.sh ci-cluster
           kind load docker-image --name camp "$REPO/api:$TAG" "$REPO/web:$TAG"
       - name: Pasang aplikasi
-        run: scripts/kind.sh up
+        run: scripts/kind.sh ci-install
 
       - name: Uji alur daftar, beli, bayar, check-in
         run: |
@@ -255,3 +258,33 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
+
+  # Langkah CD: catat versi baru di Git. Argo CD di cluster membacanya lalu memasangnya.
+  deploy:
+    name: Tulis versi baru ke Git
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Ganti tag di deploy/env/local.yaml
+        run: |
+          file=deploy/env/local.yaml
+          current=$(sed -n 's/^  tag: sha-//p' "$file")
+          # Menjalankan ulang pipeline lama tidak boleh memasang versi lama.
+          if ! git merge-base --is-ancestor "$current" "$GITHUB_SHA"; then
+            echo "Versi $current lebih baru dari $GITHUB_SHA, tidak diganti."
+            exit 0
+          fi
+          sed -i "s/^  tag: .*/  tag: sha-$GITHUB_SHA/" "$file"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || git commit -am "Pasang versi ${GITHUB_SHA::7}"
+          # Push dengan GITHUB_TOKEN tidak menjalankan pipeline lagi, jadi tidak berputar terus.
+          git pull --rebase
+          git push
