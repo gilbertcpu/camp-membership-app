@@ -46,10 +46,21 @@ create_cluster() {
   kind create cluster --config "${KIND_CONFIG:-deploy/kind/cluster.yaml}" --image "$NODE_IMAGE" --wait 120s
 }
 
+# Kalau Docker mati di tengah pemasangan, Helm terus mencatat "sedang dipasang" dan menolak dicoba
+# lagi. Hapus pemasangan yang terputus itu, supaya bisa diulang dari awal.
+clear_interrupted() {
+  local name="$1"
+  if [ -n "$(helm list --kube-context "$CONTEXT" --namespace "$name" --pending --short)" ]; then
+    say "Membersihkan pemasangan $name yang terputus"
+    helm uninstall "$name" --kube-context "$CONTEXT" --namespace "$name" --wait >/dev/null
+  fi
+}
+
 install_platform() {
   say "Memasang Gateway API, Traefik, dan metrics-server"
   kube apply --server-side -f \
     "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml" >/dev/null
+  clear_interrupted traefik
   helm upgrade --install traefik "$TRAEFIK_CHART" --version "$TRAEFIK_CHART_VERSION" \
     --kube-context "$CONTEXT" --namespace traefik --create-namespace --skip-crds \
     --values deploy/kind/traefik-values.yaml --wait --timeout 5m >/dev/null
@@ -81,6 +92,7 @@ EOF
 
 install_argocd() {
   say "Memasang Argo CD"
+  clear_interrupted argocd
   helm upgrade --install argocd "$ARGOCD_CHART" --version "$ARGOCD_CHART_VERSION" \
     --kube-context "$CONTEXT" --namespace argocd --create-namespace \
     --values deploy/argocd/values.yaml --wait --timeout 8m >/dev/null

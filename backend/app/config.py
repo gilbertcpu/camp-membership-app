@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     checkin_gap_minutes: int = 30
     # Alamat aplikasi, untuk tautan di email dan alamat balik Google.
     public_url: str = "http://localhost:8080"
+    # Versi yang sedang berjalan, diisi oleh Helm chart. Terlihat di /api/health.
+    app_version: str = "dev"
 
     # "simulasi" menganggap setiap tagihan lunas begitu member menekan "I've paid". Hanya untuk
     # mencoba aplikasi. "off" menolak checkout.

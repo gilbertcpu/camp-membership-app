@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.config import get_settings
 from app.deps import Db
 from app.routers import admin, auth, catalog, checkout, me
 
@@ -51,8 +52,8 @@ async def validation_error(_: Request, exc: RequestValidationError) -> JSONRespo
 
 @app.get("/api/health", tags=["sistem"])
 def health() -> dict[str, str]:
-    """Liveness: prosesnya hidup."""
-    return {"status": "ok"}
+    """Liveness: prosesnya hidup. `version` menunjukkan versi yang sedang berjalan."""
+    return {"status": "ok", "version": get_settings().app_version}
 
 
 @app.get("/api/ready", tags=["sistem"])
