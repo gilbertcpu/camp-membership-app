@@ -253,3 +253,7 @@ def test_pengumuman(at, member, owner, buy, make_user, login, branches):
 
 def test_ready():
     assert TestClient(app).get("/api/ready").json() == {"status": "ready"}
+
+
+def test_health_menyebut_versi():
+    assert TestClient(app).get("/api/health").json() == {"status": "ok", "version": "dev"}

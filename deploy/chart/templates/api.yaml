@@ -34,7 +34,9 @@ spec:
           image: {{ .Values.image.repository }}/api:{{ include "camp.tag" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           envFrom: [{ configMapRef: { name: camp-config } }]
-          env: {{- include "camp.apiEnv" . | nindent 12 }}
+          env:
+            {{- include "camp.apiEnv" . | nindent 12 }}
+            - { name: APP_VERSION, value: {{ include "camp.tag" . | quote }} }
           ports: [{ containerPort: 8000 }]
           # Belum siap: tidak diberi permintaan. Tidak hidup: container diganti.
           readinessProbe:
