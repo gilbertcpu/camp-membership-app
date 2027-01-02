@@ -1,4 +1,4 @@
 # Versi yang terpasang di cluster lokal. Argo CD membaca file ini dari branch `main`.
 # Baris `tag` ditulis oleh pipeline setiap kali image baru terbit.
 image:
-  tag: sha-373534d9288bc3b7a923f0c2375dd03ff1ad3109
+  tag: sha-583c199ba9e7ee518d1df464f837318cd08b941a
