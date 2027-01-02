@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.deps import Db
+from app.metrics import measure, metrics
 from app.routers import admin, auth, catalog, checkout, me
 
 app = FastAPI(
@@ -18,6 +19,8 @@ app = FastAPI(
 )
 for router in (auth.router, catalog.router, me.router, checkout.router, admin.router):
     app.include_router(router, prefix="/api")
+app.middleware("http")(measure)
+app.add_api_route("/metrics", metrics, include_in_schema=False)
 
 HOSTNAME = socket.gethostname()
 

@@ -3,6 +3,8 @@
 #
 #   scripts/kind.sh up        buat cluster kalau belum ada, lalu pasang Argo CD dan aplikasi
 #   scripts/kind.sh argocd    buka halaman Argo CD
+#   scripts/kind.sh pantau    pasang Prometheus, Loki, Alloy, dan Grafana (butuh Docker 6 GB)
+#   scripts/kind.sh grafana   buka halaman Grafana
 #   scripts/kind.sh down      hapus cluster beserta semua datanya
 #
 # Versi aplikasi ditentukan oleh deploy/env/local.yaml di branch `main` di GitHub, bukan oleh
@@ -18,10 +20,12 @@ CONTEXT="kind-$CLUSTER"
 NODE_IMAGE=kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 GATEWAY_API=v1.7.0
 METRICS_SERVER=v0.9.1
-TRAEFIK_CHART_VERSION=43.4.0
-ARGOCD_CHART_VERSION=10.21.2
-ARGOCD_CHART="${ARGOCD_CHART:-oci://ghcr.io/argoproj/argo-helm/argo-cd}"
-TRAEFIK_CHART="${TRAEFIK_CHART:-oci://ghcr.io/traefik/helm/traefik}"
+TRAEFIK_CHART=43.4.0
+ARGOCD_CHART=10.21.2
+PROMETHEUS_CHART=31.4.0
+LOKI_CHART=22.8.4
+ALLOY_CHART=1.17.0
+GRAFANA_CHART=15.9.0
 
 # Selalu menyebut cluster-nya, supaya tidak pernah mengenai cluster lain di komputer ini.
 kube() { kubectl --context "$CONTEXT" "$@"; }
@@ -46,24 +50,29 @@ create_cluster() {
   kind create cluster --config "${KIND_CONFIG:-deploy/kind/cluster.yaml}" --image "$NODE_IMAGE" --wait 120s
 }
 
-# Kalau Docker mati di tengah pemasangan, Helm terus mencatat "sedang dipasang" dan menolak dicoba
-# lagi. Hapus pemasangan yang terputus itu, supaya bisa diulang dari awal.
-clear_interrupted() {
-  local name="$1"
-  if [ -n "$(helm list --kube-context "$CONTEXT" --namespace "$name" --pending --short)" ]; then
+# install_chart <nama> <namespace> <sumber> <versi> <file pengaturan> [pilihan helm lain]
+install_chart() {
+  local name="$1" namespace="$2" chart="$3" version="$4" values="$5"
+  shift 5
+  # Kalau Docker mati di tengah pemasangan, Helm terus mencatat "sedang dipasang" dan menolak dicoba
+  # lagi. Hapus pemasangan yang terputus itu, supaya bisa diulang dari awal.
+  if [ -n "$(helm list --kube-context "$CONTEXT" --namespace "$namespace" --filter "^$name\$" --pending --short)" ]; then
     say "Membersihkan pemasangan $name yang terputus"
-    helm uninstall "$name" --kube-context "$CONTEXT" --namespace "$name" --wait >/dev/null
+    helm uninstall "$name" --kube-context "$CONTEXT" --namespace "$namespace" --wait >/dev/null
   fi
+  # CHARTS_DIR: pakai chart yang sudah diunduh, untuk komputer tanpa akses ke sumbernya.
+  if [ -n "${CHARTS_DIR:-}" ]; then chart="$CHARTS_DIR/${chart##*/}"; fi
+  helm upgrade --install "$name" "$chart" --version "$version" \
+    --kube-context "$CONTEXT" --namespace "$namespace" --create-namespace \
+    --values "$values" --wait --timeout 8m "$@" >/dev/null
 }
 
 install_platform() {
   say "Memasang Gateway API, Traefik, dan metrics-server"
   kube apply --server-side -f \
     "https://github.com/kubernetes-sigs/gateway-api/releases/download/$GATEWAY_API/standard-install.yaml" >/dev/null
-  clear_interrupted traefik
-  helm upgrade --install traefik "$TRAEFIK_CHART" --version "$TRAEFIK_CHART_VERSION" \
-    --kube-context "$CONTEXT" --namespace traefik --create-namespace --skip-crds \
-    --values deploy/kind/traefik-values.yaml --wait --timeout 5m >/dev/null
+  install_chart traefik traefik oci://ghcr.io/traefik/helm/traefik "$TRAEFIK_CHART" \
+    deploy/kind/traefik-values.yaml --skip-crds
 
   # metrics-server memberi angka CPU ke HPA. Sertifikat kubelet di kind dibuat sendiri, jadi
   # pemeriksaannya dimatikan. Jangan lakukan ini di cluster sungguhan.
@@ -92,10 +101,26 @@ EOF
 
 install_argocd() {
   say "Memasang Argo CD"
-  clear_interrupted argocd
-  helm upgrade --install argocd "$ARGOCD_CHART" --version "$ARGOCD_CHART_VERSION" \
-    --kube-context "$CONTEXT" --namespace argocd --create-namespace \
-    --values deploy/argocd/values.yaml --wait --timeout 8m >/dev/null
+  install_chart argocd argocd oci://ghcr.io/argoproj/argo-helm/argo-cd "$ARGOCD_CHART" \
+    deploy/argocd/values.yaml
+}
+
+install_monitoring() {
+  say "Memasang Prometheus"
+  install_chart prometheus monitoring oci://ghcr.io/prometheus-community/charts/prometheus \
+    "$PROMETHEUS_CHART" deploy/monitoring/prometheus.yaml
+  say "Memasang Loki"
+  install_chart loki monitoring oci://ghcr.io/grafana-community/helm-charts/loki \
+    "$LOKI_CHART" deploy/monitoring/loki.yaml
+  say "Memasang Alloy"
+  install_chart alloy monitoring \
+    "https://github.com/grafana/helm-charts/releases/download/alloy-$ALLOY_CHART/alloy-$ALLOY_CHART.tgz" \
+    "$ALLOY_CHART" deploy/monitoring/alloy.yaml
+  say "Memasang Grafana"
+  kube -n monitoring create configmap grafana-camp --dry-run=client -o yaml \
+    --from-file=camp.json=deploy/monitoring/dashboard.json | kube apply -f - >/dev/null
+  install_chart grafana monitoring oci://ghcr.io/grafana-community/helm-charts/grafana \
+    "$GRAFANA_CHART" deploy/monitoring/grafana.yaml
 }
 
 # Cara biasa: serahkan ke Argo CD, lalu tunggu sampai isi cluster sama dengan Git.
@@ -144,6 +169,18 @@ case "${1:-}" in
     echo "Password: $(kube -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)"
     kube -n argocd port-forward svc/argocd-server 8082:80 >/dev/null
     ;;
+  pantau)
+    need
+    install_monitoring
+    kube -n monitoring get pods
+    say "Siap. Buka dengan: scripts/kind.sh grafana"
+    ;;
+  grafana)
+    echo "Buka http://127.0.0.1:8083 dan biarkan jendela ini terbuka. Ctrl+C untuk menutup."
+    echo "Username: admin"
+    echo "Password: $(kube -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d)"
+    kube -n monitoring port-forward svc/grafana 8083:80 >/dev/null
+    ;;
   down)
     need
     kind delete cluster --name "$CLUSTER"
@@ -158,7 +195,7 @@ case "${1:-}" in
     install_from_folder
     ;;
   *)
-    sed -n '2,7s/^# \{0,1\}//p' "$0"
+    sed -n '2,9s/^# \{0,1\}//p' "$0"
     exit 1
     ;;
 esac

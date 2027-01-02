@@ -257,3 +257,11 @@ def test_ready():
 
 def test_health_menyebut_versi():
     assert TestClient(app).get("/api/health").json() == {"status": "ok", "version": "dev"}
+
+
+def test_metrics_mencatat_pola_alamat(branches):
+    client = TestClient(app)
+    client.get(f"/api/branches/{branches['A'].id}/classes")
+    text = client.get("/metrics").text
+    assert 'route="/branches/{branch_id}/classes",status="200"' in text
+    assert "/api/health" not in text

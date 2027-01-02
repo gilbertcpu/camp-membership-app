@@ -25,6 +25,10 @@ spec:
       annotations:
         # Pengaturan berubah: pod dibuat ulang supaya membacanya.
         checksum/config: {{ toYaml .Values.config | sha256sum }}
+        # Prometheus mengambil angka dari alamat ini.
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
     spec:
       automountServiceAccountToken: false
       securityContext: {{- include "camp.podSecurity" . | nindent 8 }}

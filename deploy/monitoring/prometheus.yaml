@@ -1,0 +1,25 @@
+# Prometheus: mengambil angka setiap 15 detik dan menyimpannya 2 hari.
+# Angkanya hilang kalau pod Prometheus diganti; cukup untuk belajar.
+server:
+  retention: 2d
+  global: { scrape_interval: 15s, scrape_timeout: 10s, evaluation_interval: 15s }
+  persistentVolume: { enabled: false }
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 768Mi }
+# Dua sumber saja: pod yang meminta diambil (anotasi prometheus.io/scrape) dan pemakaian
+# CPU dan memori tiap container dari Kubernetes.
+scrapeConfigs:
+  prometheus: { enabled: false }
+  kubernetes-api-servers: { enabled: false }
+  kubernetes-nodes: { enabled: false }
+  kubernetes-service-endpoints: { enabled: false }
+  kubernetes-service-endpoints-slow: { enabled: false }
+  prometheus-pushgateway: { enabled: false }
+  kubernetes-services: { enabled: false }
+  kubernetes-pods-slow: { enabled: false }
+configmapReload: { prometheus: { enabled: false } }
+alertmanager: { enabled: false }
+kube-state-metrics: { enabled: false }
+prometheus-node-exporter: { enabled: false }
+prometheus-pushgateway: { enabled: false }
