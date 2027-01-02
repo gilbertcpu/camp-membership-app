@@ -1,0 +1,22 @@
+# Memberi tahu Argo CD: samakan namespace `camp` dengan isi deploy/chart di branch `main`.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: camp
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/gilbertcpu/camp-membership-app.git
+    targetRevision: main
+    path: deploy/chart
+    helm:
+      releaseName: camp
+      valueFiles: [../env/local.yaml]
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: camp
+  syncPolicy:
+    automated:
+      prune: true # yang dihapus dari Git ikut dihapus dari cluster
+      selfHeal: true # perubahan manual di cluster dikembalikan

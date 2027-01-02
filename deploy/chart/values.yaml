@@ -1,4 +1,4 @@
-# Isi bawaan chart. Yang berbeda per lingkungan diisi saat memasang, lihat scripts/kind.sh.
+# Isi bawaan chart. Yang berbeda per lingkungan, seperti versi image, ada di deploy/env/.
 
 image:
   repository: ghcr.io/gilbertcpu/camp-membership-app

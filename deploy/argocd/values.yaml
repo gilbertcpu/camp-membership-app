@@ -1,0 +1,10 @@
+# Argo CD untuk cluster lokal: hanya bagian yang dipakai, supaya ringan di laptop.
+dex: { enabled: false } # login lewat Google/GitHub
+notifications: { enabled: false }
+applicationSet: { replicas: 0 }
+configs:
+  params:
+    server.insecure: true # tanpa HTTPS, karena hanya dibuka dari laptop sendiri
+  cm:
+    timeout.reconciliation: 60s # seberapa sering Git diperiksa
+    timeout.reconciliation.jitter: 0s
